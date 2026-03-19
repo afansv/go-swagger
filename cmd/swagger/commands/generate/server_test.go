@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/go-swagger/go-swagger/cmd/swagger/commands/generate"
+	"github.com/afansv/go-swagger/cmd/swagger/commands/generate"
 	"github.com/jessevdk/go-flags"
 )
 

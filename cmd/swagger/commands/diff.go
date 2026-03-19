@@ -11,7 +11,7 @@ import (
 	"errors"
 
 	"github.com/go-openapi/loads"
-	"github.com/go-swagger/go-swagger/cmd/swagger/commands/diff"
+	"github.com/afansv/go-swagger/cmd/swagger/commands/diff"
 )
 
 // JSONFormat for json

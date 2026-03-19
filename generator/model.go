@@ -78,6 +78,15 @@ func GenerateDefinition(modelNames []string, opts *GenOpts) error {
 		return err
 	}
 
+	// Cache the raw, unanalyzed spec for reuse in makeGenDefinitionHierarchy.
+	// This avoids redundant analysis.New() calls per model while ensuring each
+	// model generation works with a fresh analyzed spec.
+	//
+	// NOTE: getAnalyzedSpec() will create a deep clone of this cached spec
+	// before calling analysis.New(), preventing internal state mutations from
+	// affecting subsequent retrievals.
+	opts.setCachedRawSpec(specDoc.Spec())
+
 	modelNames = pruneEmpty(modelNames)
 	if len(modelNames) == 0 {
 		for k := range specDoc.Spec().Definitions {
@@ -233,7 +242,18 @@ func makeGenDefinitionHierarchy(name, pkg, container string, schema spec.Schema,
 	modelPkg := opts.LanguageOpts.ManglePackageName(path.Base(filepath.ToSlash(pkg)), "definitions")
 	resolver := newTypeResolver("", "", specDoc).withDefinitionPackage(modelPkg)
 	resolver.ModelName = name
-	analyzed := analysis.New(specDoc.Spec())
+	analyzed := opts.getAnalyzedSpec()
+	// The spec should be analyzed before reaching this point for optimal performance.
+	// However, as a fallback, we analyze on-demand to maintain compatibility with
+	// any code paths that might call makeGenDefinitionHierarchy directly.
+	if analyzed == nil {
+		// Direct deep clone and analysis (bypassing cache for this fallback case)
+		clonedSpec, err := deepCloneSpec(specDoc.Spec())
+		if err != nil {
+			return nil, err
+		}
+		analyzed = analysis.New(clonedSpec)
+	}
 
 	di := discriminatorInfo(analyzed)
 

@@ -71,6 +71,10 @@ func GenerateServerOperation(operationNames []string, opts *GenOpts) error {
 		return err
 	}
 
+	// Cache the raw, unanalyzed spec for reuse in makeGenDefinitionHierarchy.
+	// getAnalyzedSpec() will create a deep clone before analysis on each retrieval.
+	opts.setCachedRawSpec(specDoc.Spec())
+
 	ops := gatherOperations(analyzed, operationNames)
 
 	if len(ops) == 0 {

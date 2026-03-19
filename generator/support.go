@@ -82,6 +82,10 @@ func newAppGenerator(name string, modelNames, operationIDs []string, opts *GenOp
 		return nil, err
 	}
 
+	// Cache the raw, unanalyzed spec for reuse in makeGenDefinitionHierarchy.
+	// getAnalyzedSpec() will create a deep clone before analysis on each retrieval.
+	opts.setCachedRawSpec(specDoc.Spec())
+
 	models, err := gatherModels(specDoc, modelNames)
 	if err != nil {
 		return nil, err

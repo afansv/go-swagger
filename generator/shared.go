@@ -27,6 +27,8 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"text/template"
 
 	"github.com/go-openapi/analysis"
@@ -308,6 +310,14 @@ type GenOpts struct {
 	StrictAdditionalProperties bool
 	AllowTemplateOverride      bool
 
+	// cachedRawSpec holds the raw, unanalyzed Swagger spec to avoid repeated
+	// loads.Document creation during generation.
+	// When retrieving the analyzed spec, a deep clone is made before analysis
+	// to ensure each model generation works with a pristine copy.
+	// Protected by analyzedSpecMu for thread safety.
+	cachedRawSpec atomic.Value
+	cachedSpecMu  sync.RWMutex
+
 	Spec                   string
 	APIPackage             string
 	ModelPackage           string
@@ -394,7 +404,6 @@ func (g *GenOpts) CheckOpts() error {
 //
 // Server is generated in ${PWD}/tmp/abc/efg
 // relative TargetPath returned: ../../../tmp
-//
 func (g *GenOpts) TargetPath() string {
 	var tgt string
 	if g.Target == "" {
@@ -1095,4 +1104,57 @@ func concatUnique(collections ...[]string) []string {
 		result = append(result, k)
 	}
 	return result
+}
+
+// setCachedRawSpec stores the raw, unanalyzed Swagger spec in the cache.
+// This should be called once during generation initialization.
+// The spec is stored without analysis to ensure we can create fresh analyzed
+// copies on each retrieval, preventing cross-model pollution.
+func (g *GenOpts) setCachedRawSpec(raw *spec.Swagger) {
+	g.cachedSpecMu.Lock()
+	g.cachedRawSpec.Store(raw)
+	g.cachedSpecMu.Unlock()
+}
+
+// getAnalyzedSpec retrieves a freshly analyzed spec from the cached raw spec.
+// It creates a deep clone before analysis to ensure internal state is pristine,
+// preventing any mutations from affecting subsequent retrievals.
+// Returns nil if the cache hasn't been populated.
+func (g *GenOpts) getAnalyzedSpec() *analysis.Spec {
+	g.cachedSpecMu.RLock()
+	cachedRaw := g.cachedRawSpec.Load()
+	g.cachedSpecMu.RUnlock()
+
+	if cachedRaw == nil {
+		return nil
+	}
+
+	// Deep clone the raw spec before analysis to ensure we get a pristine
+	// analyzed spec each time, preventing internal state mutations from
+	// affecting other model generations.
+	cloned, err := deepCloneSpec(cachedRaw.(*spec.Swagger))
+	if err != nil {
+		// If deep cloning fails, return nil to fall back to the original behavior
+		return nil
+	}
+
+	return analysis.New(cloned)
+}
+
+// deepCloneSpec creates a deep copy of a spec using JSON marshaling/unmarshaling
+func deepCloneSpec(swagger *spec.Swagger) (*spec.Swagger, error) {
+	// Marshal the spec to JSON
+	jsonBytes, err := json.Marshal(swagger)
+	if err != nil {
+		return nil, err
+	}
+
+	// Unmarshal into a new spec
+	cloned := &spec.Swagger{}
+	err = json.Unmarshal(jsonBytes, cloned)
+	if err != nil {
+		return nil, err
+	}
+
+	return cloned, nil
 }
